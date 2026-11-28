@@ -19,9 +19,10 @@ export async function GET(req: NextRequest) {
     let whereClause: any = {};
     
     if (date) {
-      const parsedDate = new Date(date);
-      const startOfDay = new Date(parsedDate.setHours(0, 0, 0, 0));
-      const endOfDay = new Date(parsedDate.setHours(23, 59, 59, 999));
+      const startOfDay = new Date(date);
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date(date);
+      endOfDay.setHours(23, 59, 59, 999);
       
       whereClause.date = {
         gte: startOfDay,

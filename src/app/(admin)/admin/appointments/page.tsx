@@ -6,7 +6,7 @@ import { Plus, Clock, Search, Calendar as CalendarIcon, CheckCircle2, PlayCircle
 import { format, parseISO, startOfToday, addDays, subDays } from "date-fns";
 
 export default function AppointmentsPage() {
-  const [appointments, setAppointments] = useState([]);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState(startOfToday());
   const [showModal, setShowModal] = useState(false);
@@ -14,7 +14,7 @@ export default function AppointmentsPage() {
   
   const [services, setServices] = useState<{id: string, name: string, price: number}[]>([]);
   const [customers, setCustomers] = useState<{id: string, name: string, phone: string, dob?: string | null}[]>([]);
-  const [staffList, setStaffList] = useState<{id: string, name: string}[]>([]);
+  const [staffList, setStaffList] = useState<{id: string, name: string, role?: string, isAvailable?: boolean}[]>([]);
   
   const [showPhoneSuggestions, setShowPhoneSuggestions] = useState(false);
   const [showServiceSuggestions, setShowServiceSuggestions] = useState(false);
@@ -40,8 +40,22 @@ export default function AppointmentsPage() {
   useEffect(() => {
     fetch("/api/admin/staff")
       .then(res => res.json())
-      .then(data => { if (Array.isArray(data)) setStaffList(data.filter((s: any) => s.isAvailable)); })
+      .then(data => { if (Array.isArray(data)) setStaffList(data); })
       .catch(err => console.error("Error loading staff:", err));
+
+    // Support pre-selecting a staff member via ?staffId=... query param
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const preselectedStaffId = params.get('staffId');
+      if (preselectedStaffId) {
+        setFormData(prev => ({ 
+          ...prev, 
+          staffId: preselectedStaffId, 
+          date: format(new Date(), 'yyyy-MM-dd') 
+        }));
+        setShowModal(true);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -56,7 +70,7 @@ export default function AppointmentsPage() {
         .catch(err => console.error("Error loading customers:", err));
       fetch("/api/admin/staff")
         .then(res => res.json())
-        .then(data => { if (Array.isArray(data)) setStaffList(data.filter((s: any) => s.isAvailable)); })
+        .then(data => { if (Array.isArray(data)) setStaffList(data); })
         .catch(err => console.error("Error loading staff:", err));
     }
   }, [showModal]);
@@ -78,6 +92,19 @@ export default function AppointmentsPage() {
   };
 
   const updateStaff = async (id: string, staffId: string) => {
+    // Optimistic UI update so the change reflects immediately
+    setAppointments((prev: any[]) =>
+      prev.map((apt: any) =>
+        apt.id === id
+          ? {
+              ...apt,
+              staffId: staffId || null,
+              staff: staffId ? staffList.find((s: any) => s.id === staffId) || apt.staff : null
+            }
+          : apt
+      )
+    );
+
     try {
       const res = await fetch(`/api/admin/appointments/${id}`, {
         method: 'PATCH',
@@ -86,9 +113,15 @@ export default function AppointmentsPage() {
       });
       if (res.ok) {
         fetchAppointments(selectedDate);
+      } else {
+        const err = await res.json().catch(() => null);
+        alert(`Failed to assign staff: ${err?.error || res.statusText || 'Unknown error'}`);
+        fetchAppointments(selectedDate);
       }
     } catch (error) {
       console.error("Failed to update staff", error);
+      alert("Error assigning staff. Please try again.");
+      fetchAppointments(selectedDate);
     }
   };
 
@@ -615,8 +648,10 @@ export default function AppointmentsPage() {
                         className="w-full px-4 py-3 bg-white/60 backdrop-blur-sm border border-white/60 rounded-xl focus:ring-2 focus:ring-amber-500/30 focus:border-amber-400 outline-none transition-all font-medium text-neutral-700 shadow-inner"
                       >
                         <option value="">Any Available Staff</option>
-                        {staffList.map(staff => (
-                          <option key={staff.id} value={staff.id}>{staff.name}</option>
+                        {staffList.map((staff: any) => (
+                          <option key={staff.id} value={staff.id}>
+                            {staff.name} ({staff.role || 'Staff'}){!staff.isAvailable ? ' - On Leave' : ''}
+                          </option>
                         ))}
                       </select>
                     </div>

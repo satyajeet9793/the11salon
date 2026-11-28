@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Plus, Scissors, Phone, Edit2, Trash2, Calendar, TrendingUp, CalendarDays, Award } from "lucide-react";
+import Link from "next/link";
+import { Plus, Scissors, Phone, Edit2, Trash2, Calendar, TrendingUp, CalendarDays, Award, AlertCircle, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 
 export default function StaffPage() {
@@ -10,6 +11,8 @@ export default function StaffPage() {
   const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [historyModal, setHistoryModal] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<any>(null);
   const [staffHistory, setStaffHistory] = useState<any[]>([]);
@@ -42,6 +45,14 @@ export default function StaffPage() {
     isAvailable: true
   });
 
+  const handlePhoneChange = (val: string) => {
+    let digits = val.replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+    else if (digits.length > 10 && digits.startsWith('0')) digits = digits.slice(1);
+    digits = digits.slice(0, 10);
+    setFormData(prev => ({ ...prev, phone: digits }));
+  };
+
   useEffect(() => {
     fetchStaff(selectedDate);
   }, [selectedDate]);
@@ -64,20 +75,30 @@ export default function StaffPage() {
 
   const openAddModal = () => {
     setEditingId(null);
-    setFormData({ name: "", role: "Stylist", phone: "", skills: "", salary: "", joiningDate: "", isAvailable: true });
+    setErrorMsg(null);
+    setFormData({
+      name: "",
+      role: "Stylist",
+      phone: "",
+      skills: "",
+      salary: "",
+      joiningDate: format(new Date(), "yyyy-MM-dd"),
+      isAvailable: true
+    });
     setShowModal(true);
   };
 
   const openEditModal = (member: any) => {
     setEditingId(member.id);
+    setErrorMsg(null);
     setFormData({
-      name: member.name,
-      role: member.role,
+      name: member.name || "",
+      role: member.role || "Stylist",
       phone: member.phone || "",
       skills: member.skills || "",
-      salary: member.salary || "",
+      salary: member.salary !== null && member.salary !== undefined ? String(member.salary) : "",
       joiningDate: member.joiningDate ? member.joiningDate.split("T")[0] : "",
-      isAvailable: member.isAvailable
+      isAvailable: member.isAvailable ?? true
     });
     setShowModal(true);
   };
@@ -99,6 +120,12 @@ export default function StaffPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.name.trim()) {
+      setErrorMsg("Please enter staff member's full name.");
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMsg(null);
     try {
       const url = editingId ? `/api/admin/staff/${editingId}` : "/api/admin/staff";
       const method = editingId ? "PATCH" : "POST";
@@ -110,10 +137,17 @@ export default function StaffPage() {
       });
       if (res.ok) {
         setShowModal(false);
+        setEditingId(null);
         fetchStaff(selectedDate);
+      } else {
+        const err = await res.json().catch(() => null);
+        setErrorMsg(err?.error || "Failed to save staff member. Please check details.");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error saving staff", error);
+      setErrorMsg(error?.message || "An unexpected error occurred. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -361,13 +395,23 @@ export default function StaffPage() {
                   </div>
                 </div>
 
-                <button 
-                  onClick={() => openHistoryModal(member)}
-                  className="mt-auto w-full py-2.5 bg-neutral-900 text-white hover:bg-amber-600 rounded-xl font-medium text-sm transition-colors shadow-sm flex items-center justify-center gap-2 group-hover:shadow-md"
-                >
-                  <Calendar className="h-4 w-4" />
-                  View Detailed Service History
-                </button>
+                <div className="flex flex-col gap-2 mt-auto pt-2">
+                  <Link 
+                    href={`/admin/appointments?staffId=${member.id}`}
+                    className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-xl font-medium text-sm transition-all shadow-sm flex items-center justify-center gap-2 hover:shadow-md"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Book Appointment for {member.name.split(' ')[0]}
+                  </Link>
+
+                  <button 
+                    onClick={() => openHistoryModal(member)}
+                    className="w-full py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 rounded-xl font-medium text-xs transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-neutral-500" />
+                    View Service History ({member.business?.totalCount || 0})
+                  </button>
+                </div>
               </div>
             </div>
           ))
@@ -379,18 +423,31 @@ export default function StaffPage() {
         <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <div className="px-6 py-5 border-b border-neutral-100 flex items-center justify-between bg-neutral-50/50">
-              <h2 className="text-xl font-bold text-neutral-900">{editingId ? 'Edit Staff Member' : 'Add Staff Member'}</h2>
+              <div>
+                <h2 className="text-xl font-bold text-neutral-900">{editingId ? 'Edit Staff Member' : 'Add New Staff Member'}</h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  {editingId ? 'Update stylist details and commission settings' : 'Register a new stylist or salon professional to your team'}
+                </p>
+              </div>
               <button onClick={() => setShowModal(false)} className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-neutral-200 text-neutral-500 transition-colors">✕</button>
             </div>
             
             <form onSubmit={handleSubmit} className="p-6">
+              {errorMsg && (
+                <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2.5 text-sm text-red-700">
+                  <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-1.5 md:col-span-2">
                   <label className="text-sm font-semibold text-neutral-700">Full Name *</label>
                   <input 
                     type="text" required
+                    placeholder="e.g. Sujata Panhalkar"
                     value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all text-neutral-900 font-medium"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -398,7 +455,7 @@ export default function StaffPage() {
                   <select 
                     required
                     value={formData.role} onChange={e => setFormData({...formData, role: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all text-neutral-900 font-medium"
                   >
                     <option value="Stylist">Stylist</option>
                     <option value="Senior Stylist">Senior Stylist</option>
@@ -406,52 +463,75 @@ export default function StaffPage() {
                     <option value="Beautician">Beautician</option>
                     <option value="Therapist">Therapist</option>
                     <option value="Manager">Manager</option>
+                    <option value="Assistant">Assistant</option>
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-semibold text-neutral-700">Phone</label>
-                  <input 
-                    type="text" 
-                    value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
-                  />
+                  <label className="text-sm font-semibold text-neutral-700">Mobile Number</label>
+                  <div className="relative flex rounded-xl shadow-xs overflow-hidden border border-neutral-200 focus-within:ring-2 focus-within:ring-amber-500/50 focus-within:border-amber-500">
+                    <span className="inline-flex items-center px-3 bg-neutral-100 text-neutral-600 font-semibold text-sm border-r border-neutral-200 select-none">
+                      +91
+                    </span>
+                    <input 
+                      type="tel" 
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      placeholder="9876543210"
+                      value={formData.phone} 
+                      onChange={e => handlePhoneChange(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-neutral-50 outline-none text-sm font-medium tracking-wide text-neutral-900"
+                    />
+                  </div>
+                  <div className="flex justify-between items-center text-[11px] text-neutral-400 px-1">
+                    <span>10-digit mobile number</span>
+                    <span className={formData.phone.length === 10 ? "text-green-600 font-semibold" : ""}>
+                      {formData.phone.length}/10
+                    </span>
+                  </div>
                 </div>
                 <div className="space-y-1.5 md:col-span-2">
                   <label className="text-sm font-semibold text-neutral-700">Skills (comma separated)</label>
                   <input 
                     type="text" 
-                    placeholder="e.g. Haircut, Coloring, Makeup, Spa"
+                    placeholder="e.g. Haircut, Coloring, Makeup, Spa, Facial"
                     value={formData.skills} onChange={e => setFormData({...formData, skills: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all text-neutral-900"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-semibold text-neutral-700">Base Salary / Month</label>
-                  <input 
-                    type="number" 
-                    value={formData.salary} onChange={e => setFormData({...formData, salary: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
-                  />
+                  <label className="text-sm font-semibold text-neutral-700">Base Salary / Month (₹)</label>
+                  <div className="relative flex rounded-xl shadow-xs overflow-hidden border border-neutral-200 focus-within:ring-2 focus-within:ring-amber-500/50 focus-within:border-amber-500">
+                    <span className="inline-flex items-center px-3.5 bg-neutral-100 text-neutral-600 font-bold text-sm border-r border-neutral-200 select-none">
+                      ₹
+                    </span>
+                    <input 
+                      type="number" 
+                      placeholder="e.g. 15000"
+                      value={formData.salary} onChange={e => setFormData({...formData, salary: e.target.value})}
+                      className="w-full px-3 py-2.5 bg-neutral-50 outline-none text-sm font-medium text-neutral-900"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-sm font-semibold text-neutral-700">Joining Date</label>
                   <input 
                     type="date" 
                     value={formData.joiningDate} onChange={e => setFormData({...formData, joiningDate: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all"
+                    className="w-full px-4 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 outline-none transition-all text-neutral-900"
                   />
                 </div>
                 <div className="md:col-span-2 pt-2">
-                  <label className="flex items-center space-x-3 p-3 bg-neutral-50 rounded-xl border border-neutral-200 cursor-pointer">
+                  <label className="flex items-center space-x-3 p-3 bg-neutral-50 rounded-xl border border-neutral-200 cursor-pointer hover:bg-neutral-100/70 transition-colors">
                     <input 
                       type="checkbox" 
                       checked={formData.isAvailable} 
                       onChange={e => setFormData({...formData, isAvailable: e.target.checked})}
-                      className="w-5 h-5 text-amber-600 rounded focus:ring-amber-500 border-neutral-300"
+                      className="w-5 h-5 text-amber-600 rounded focus:ring-amber-500 border-neutral-300 cursor-pointer"
                     />
                     <div>
                       <span className="text-sm font-semibold text-neutral-900 block">Available for Booking</span>
-                      <span className="text-xs text-neutral-500">Uncheck if the staff member is on leave</span>
+                      <span className="text-xs text-neutral-500">Uncheck if the staff member is currently on leave</span>
                     </div>
                   </label>
                 </div>
@@ -460,16 +540,19 @@ export default function StaffPage() {
               <div className="mt-8 flex justify-end gap-3 pt-6 border-t border-neutral-100">
                 <button 
                   type="button" 
+                  disabled={isSubmitting}
                   onClick={() => setShowModal(false)}
-                  className="px-5 py-2.5 text-neutral-700 font-medium hover:bg-neutral-100 rounded-xl transition-colors"
+                  className="px-5 py-2.5 text-neutral-700 font-medium hover:bg-neutral-100 rounded-xl transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
-                  className="px-6 py-2.5 bg-neutral-900 text-white font-medium hover:bg-neutral-800 rounded-xl transition-colors shadow-sm"
+                  disabled={isSubmitting}
+                  className="px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-neutral-900 font-semibold rounded-xl transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2"
                 >
-                  {editingId ? 'Save Changes' : 'Add Staff'}
+                  {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isSubmitting ? 'Saving...' : (editingId ? 'Save Changes' : 'Add Staff Member')}
                 </button>
               </div>
             </form>
@@ -486,7 +569,15 @@ export default function StaffPage() {
                 <h2 className="text-lg font-bold text-neutral-900">{selectedStaff.name}'s Performance & History</h2>
                 <p className="text-sm text-neutral-500">{selectedStaff.role} • {staffHistory.length} total appointments</p>
               </div>
-              <button onClick={() => setHistoryModal(false)} className="text-neutral-400 hover:text-neutral-600">✕</button>
+              <div className="flex items-center gap-3">
+                <Link
+                  href={`/admin/appointments?staffId=${selectedStaff.id}`}
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-neutral-900 font-semibold rounded-lg text-xs shadow-sm transition-all flex items-center gap-1.5"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Book Appointment
+                </Link>
+                <button onClick={() => setHistoryModal(false)} className="text-neutral-400 hover:text-neutral-600">✕</button>
+              </div>
             </div>
             
             {/* Modal Business Summary Header */}

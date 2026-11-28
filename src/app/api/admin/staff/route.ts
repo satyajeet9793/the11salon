@@ -120,22 +120,40 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { name, role, phone, salary, joiningDate, skills, isAvailable } = body;
 
+    if (!name || !name.trim()) {
+      return NextResponse.json({ error: "Staff name is required" }, { status: 400 });
+    }
+
+    const cleanPhone = phone ? phone.toString().trim().replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '') : null;
+
+    let parsedSalary: number | null = null;
+    if (salary !== undefined && salary !== null && salary !== "") {
+      const num = parseFloat(salary.toString().replace(/,/g, '').trim());
+      if (!isNaN(num)) parsedSalary = num;
+    }
+
+    let parsedJoiningDate: Date | null = null;
+    if (joiningDate) {
+      const d = new Date(joiningDate);
+      if (!isNaN(d.getTime())) parsedJoiningDate = d;
+    }
+
     const staff = await prisma.staff.create({
       data: {
-        name,
-        role,
-        phone,
-        salary: salary ? parseFloat(salary) : null,
-        joiningDate: joiningDate ? new Date(joiningDate) : null,
-        skills,
+        name: name.trim(),
+        role: role?.trim() || "Stylist",
+        phone: cleanPhone,
+        salary: parsedSalary,
+        joiningDate: parsedJoiningDate,
+        skills: skills?.trim() || null,
         isAvailable: isAvailable ?? true
       }
     });
 
     return NextResponse.json(staff, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error creating staff:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Internal Server Error" }, { status: 500 });
   }
 }
 

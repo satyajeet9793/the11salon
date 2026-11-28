@@ -16,13 +16,29 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { name, role, phone, skills, salary, joiningDate, isAvailable } = body;
 
     const updateData: any = {};
-    if (name !== undefined) updateData.name = name;
-    if (role !== undefined) updateData.role = role;
-    if (phone !== undefined) updateData.phone = phone;
-    if (skills !== undefined) updateData.skills = skills;
-    if (salary !== undefined) updateData.salary = salary ? parseFloat(salary.toString()) : null;
-    if (joiningDate !== undefined) updateData.joiningDate = joiningDate ? new Date(joiningDate) : null;
-    if (isAvailable !== undefined) updateData.isAvailable = isAvailable;
+    if (name !== undefined) updateData.name = name.trim();
+    if (role !== undefined) updateData.role = role.trim();
+    if (phone !== undefined) {
+      updateData.phone = phone ? phone.toString().trim().replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '') : null;
+    }
+    if (skills !== undefined) updateData.skills = skills ? skills.trim() : null;
+    if (salary !== undefined) {
+      let parsedSalary: number | null = null;
+      if (salary !== null && salary !== "") {
+        const num = parseFloat(salary.toString().replace(/,/g, '').trim());
+        if (!isNaN(num)) parsedSalary = num;
+      }
+      updateData.salary = parsedSalary;
+    }
+    if (joiningDate !== undefined) {
+      let parsedJoiningDate: Date | null = null;
+      if (joiningDate) {
+        const d = new Date(joiningDate);
+        if (!isNaN(d.getTime())) parsedJoiningDate = d;
+      }
+      updateData.joiningDate = parsedJoiningDate;
+    }
+    if (isAvailable !== undefined) updateData.isAvailable = Boolean(isAvailable);
 
     const updatedStaff = await prisma.staff.update({
       where: { id },
@@ -30,9 +46,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
 
     return NextResponse.json(updatedStaff);
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error updating staff:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Internal Server Error" }, { status: 500 });
   }
 }
 
